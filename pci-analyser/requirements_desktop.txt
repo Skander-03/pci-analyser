@@ -1,0 +1,9 @@
+# Dépendances runtime de l'application
+-r requirements.txt
+
+# ── Build de l'exécutable ──────────────────────────────────────────────────────
+pyinstaller==6.11.1
+
+# NB : la fenêtre de contrôle (app_desktop.py) utilise tkinter, inclus dans la
+# distribution standard de Python (python.org) sur Windows — aucune dépendance
+# pip supplémentaire n'est nécessaire pour elle.

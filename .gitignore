@@ -1,0 +1,46 @@
+# --- Spécifique au projet ---
+
+# Dossier backup
+bak/
+a_trier/
+documents/
+
+# Rapport de stage personnel (pas destiné au repo public)
+rapport de stage.md
+
+# Fichiers de données
+base 4G.csv
+*.csv
+data/
+
+# --- Python & Environnements ---
+
+# Cache Python (récursif, tous niveaux)
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+*.pyo
+
+# Environnements virtuels
+venv/
+.venv/
+env/
+bin/
+include/
+lib/
+
+# Build PyInstaller (desktop)
+build/
+
+*.log
+
+# --- Divers ---
+
+# Fichiers système et IDE
+.DS_Store
+.vscode/
+.idea/
+
+# Config locale Claude Code (permissions/paramètres propres au poste)
+.claude/

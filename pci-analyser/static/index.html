@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PCI Analyser</title>
+  <script>
+    (function(){
+      var t = localStorage.getItem('pci-theme') || 'dark';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css">
+  <link rel="stylesheet" href="/static/css/styles.css?v=104">
+</head>
+<body class="no-data-loaded">
+
+<!-- ── Top bar ── -->
+<div id="top-bar">
+  <div id="app-title"><span id="app-logo">P</span><span class="logo-name">PCI Analyser</span></div>
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Chargement -->
+  <button id="charger-btn" class="disabled-until-loaded" onclick="openChargerModal()">Fichiers</button>
+
+<div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Filtres proto + gen -->
+  <div id="proto-filter-wrap" class="disabled-until-loaded">
+    <label class="proto-toggle"><input type="checkbox" id="chk-fdd" checked onchange="updateProtoFilter()"><span class="flt-fdd">FDD</span></label>
+    <label class="proto-toggle"><input type="checkbox" id="chk-tdd" checked onchange="updateProtoFilter()"><span class="flt-tdd">TDD</span></label>
+  </div>
+  <div class="top-sep disabled-until-loaded"></div>
+  <div id="gen-filter-wrap" class="disabled-until-loaded">
+    <label class="proto-toggle"><input type="checkbox" id="chk-lte" checked onchange="updateGenFilter()"><span class="flt-lte">4G</span></label>
+    <label class="proto-toggle"><input type="checkbox" id="chk-nr" checked onchange="updateGenFilter()"><span class="flt-nr">NR</span></label>
+  </div>
+
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Filtre PCI -->
+  <div id="pci-filter-wrap" class="disabled-until-loaded">
+    <span class="pci-filter-lbl">PCI</span>
+    <input type="number" id="pci-filter-input" placeholder="0&ndash;1007" min="0" max="1007"
+           oninput="onPCIFilter()" onkeydown="onPCIFilterKey(event)">
+    <button id="pci-filter-clear" onclick="clearPCIFilter()" title="Effacer">&times;</button>
+  </div>
+
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Recherche site (inline top bar) -->
+  <div id="topbar-search-wrap" class="disabled-until-loaded">
+    <div id="search-bar">
+      <input id="site-search" type="text" placeholder="Rechercher un site…"
+             oninput="onSiteSearch()" onkeydown="onSearchKey(event)" autocomplete="off">
+    </div>
+    <div id="search-results"></div>
+  </div>
+
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Outils -->
+  <button id="measure-btn" class="disabled-until-loaded" onclick="toggleMeasure()" title="Mesurer la distance entre plusieurs points">Mesurer</button>
+  <button id="measure-clear-btn" class="disabled-until-loaded" onclick="clearMeasureLayers()" style="display:none" title="Effacer les segments">Effacer</button>
+
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <!-- Panels -->
+  <button id="conflict-sidebar-btn" class="disabled-until-loaded" onclick="toggleConflictSidebar()" title="Conflits PCI">Conflits</button>
+  <button id="optim-sidebar-btn"   class="disabled-until-loaded" onclick="openOptimSidebar()"   title="Optimisation PCI">Optimisation</button>
+  
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <button id="sites-panel-btn"     class="disabled-until-loaded" onclick="toggleSitesPanel()"           title="Comparer des sites">Sites</button>
+  <button id="add-site-btn" class="disabled-until-loaded" onclick="toggleNewSitesSidebar()" title="Nouveaux sites">+ Sites</button>
+  <button id="voisinage-panel-btn" class="disabled-until-loaded" onclick="switchRightTab('voisinage')" title="Voisinage des sites">Voisinage</button>
+  
+  <div class="top-sep disabled-until-loaded"></div>
+
+  <button id="stats-btn" class="disabled-until-loaded" onclick="openStatsModal()" title="Tableau de bord statistiques">Statistiques</button>
+
+  <!-- input KPI TA (déclenché depuis le charger-modal) -->
+  <input type="file" id="kpi-ta-file-input" accept=".csv,.CSV" style="display:none"
+         onchange="onKpiTaFileSelected(this)">
+
+  <!-- badge conservé hors-écran pour compatibilité JS -->
+  <span id="conflict-count-badge" style="display:none">0</span>
+
+  <!-- placeholders JS uniquement (jamais affichés) -->
+  <span id="export-btn" style="display:none"></span>
+
+  <!-- visible-count conservé caché pour compatibilité JS -->
+  <span id="visible-count" style="display:none">-</span>
+
+  <!-- Spacer : pousse projet + thème à droite (toujours présent) -->
+  <div style="flex:1;min-width:0"></div>
+
+  <!-- Projet (tout à droite, juste avant le bouton thème) -->
+  <div id="project-menu-wrap" class="disabled-until-loaded" style="position:relative;flex-shrink:0">
+    <button id="project-btn" onclick="toggleProjectMenu()">
+      <span id="project-btn-title">Nouveau projet</span> &#9660;
+    </button>
+    <div id="project-dropdown" style="display:none">
+      <div class="pm-item" onclick="_quickSaveProject()">Sauvegarder</div>
+      <div class="pm-sep"></div>
+      <div class="pm-item" onclick="_openProjectsModal()">Ouvrir un projet&hellip;</div>
+      <div class="pm-sep"></div>
+      <div class="pm-item pm-danger" onclick="newProject()">Nouveau projet</div>
+      <div class="pm-sep"></div>
+      <div class="pm-item" id="pm-export-item" onclick="exportProject()">Exporter (.pciproj)</div>
+    </div>
+  </div>
+  <input type="file" id="project-input" accept=".pciproj,.zip" style="display:none"
+         onchange="onProjectFileSelect(this)">
+
+  <!-- Language toggle -->
+  <button id="lang-toggle-btn" onclick="toggleLanguage()" title="Switch language / Changer la langue">EN</button>
+
+  <!-- Theme toggle (tout à droite) -->
+  <button id="theme-toggle-btn" onclick="toggleTheme()" title="Changer le th&egrave;me">
+    <svg class="ti-moon" width="15" height="15" viewBox="0 0 16 16"><path d="M13.5 10.5A6 6 0 0 1 6 3a6 6 0 1 0 7.5 7.5z"/></svg>
+    <svg class="ti-sun"  width="15" height="15" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2"/><line x1="8" y1="1" x2="8" y2="3.5"/><line x1="8" y1="12.5" x2="8" y2="15"/><line x1="1" y1="8" x2="3.5" y2="8"/><line x1="12.5" y1="8" x2="15" y2="8"/><line x1="3.1" y1="3.1" x2="4.8" y2="4.8"/><line x1="11.2" y1="11.2" x2="12.9" y2="12.9"/><line x1="3.1" y1="12.9" x2="4.8" y2="11.2"/><line x1="11.2" y1="4.8" x2="12.9" y2="3.1"/></svg>
+  </button>
+</div>
+
+<!-- ── Sidebar conflits ── -->
+<div id="conflict-sidebar">
+  <div id="conflict-sidebar-header">
+    <div id="cf-tab-strip">
+      <button class="cf-main-tab active" data-tab="inter" onclick="setCFMainTab('inter')">Conflits PCI</button>
+      <button class="cf-main-tab"        data-tab="intra" onclick="setCFMainTab('intra')">Optimisation PCI</button>
+      <!-- badges conservés hors-écran pour compatibilité JS -->
+      <span id="cf-inter-badge" style="display:none">0</span>
+      <span id="cf-intra-badge" style="display:none">0</span>
+    </div>
+    <button id="conflict-sidebar-close" onclick="toggleConflictSidebar()">&times;</button>
+  </div>
+
+  <!-- Panel Inter-sites -->
+  <div id="cf-panel-inter" class="cf-panel">
+
+    <!-- Sous-tabs PCI Voisins / Système -->
+    <div id="cf-inter-tabs">
+      <button class="cf-inter-tab active" data-subtab="nb" onclick="setCFInterTab('nb')">
+        Pr&eacute;visionnel <span class="cf-tab-badge" id="cf-prev-nb-badge">0</span>
+      </button>
+      <button class="cf-inter-tab" data-subtab="sys" onclick="setCFInterTab('sys')">
+        Report&eacute; par sys <span class="cf-tab-badge" id="cf-sys-badge">0</span>
+      </button>
+    </div>
+
+    <!-- Sous-panel PCI Voisins -->
+    <div id="cf-panel-geo" class="cf-subpanel" style="overflow-y:auto;flex:1">
+      <div id="nb-conflicts-panel"></div>
+    </div>
+
+    <!-- Sous-panel Conflits Système -->
+    <div id="cf-panel-sys" class="cf-subpanel" style="display:none">
+      <div id="cf-sys-upload-wrap">
+        <input type="file" id="sys-conflict-input" accept=".csv,.CSV,.xlsx,.xls" style="display:none"
+               onchange="onSysConflictFileSelect(this)">
+        <div class="csu-row">
+          <div class="csu-box">
+            <span class="csu-label">Seuil</span>
+            <span class="csu-sep">|</span>
+            <input id="reco-threshold-input" type="number" min="1" max="100" step="1"
+                   placeholder="8" title="Laisser vide = 8 km (valeur par défaut)">
+            <span class="csu-unit">km</span>
+          </div>
+          <label class="proto-toggle" id="cf-rule504-toggle"
+                 title="Actif = recommandations NR dans 504–1007 ; inactif = pool complète 0–1007">
+            <input type="checkbox" id="cf-rule504-check" checked onchange="_cfToggleRule504()">
+            <span>504 rule</span>
+          </label>
+          <button id="sys-threshold-refresh-btn" class="csu-icon-btn"
+                  onclick="_sysThresholdRefresh()"
+                  title="Recalculer toutes les solutions et réinitialiser les choix appliqués">
+            <span class="cf-intra-reanalyze-icon">&#8635;</span>
+          </button>
+          <button class="csu-icon-btn" id="sys-export-btn" onclick="exportSysReport()"
+                  title="Exporter rapport CSV">&#8595;</button>
+        </div>
+      </div>
+      <div id="cf-sys-view-bar">
+        <div id="cf-sys-view-tabs">
+          <button class="cf-sys-view-tab active" data-view="list"    onclick="setSysView('list')">Liste</button>
+          <button class="cf-sys-view-tab"         data-view="analyse" onclick="setSysView('analyse')">Analyse PCI</button>
+        </div>
+      </div>
+
+      <div id="cf-sys-list-view">
+        <div id="cf-sys-sticky-header">
+          <div id="cf-sys-type-tabs">
+            <button class="cf-sys-type-tab active" data-type="all"       onclick="setSysTypeFilter('all')">Tous</button>
+            <button class="cf-sys-type-tab"         data-type="collision" onclick="setSysTypeFilter('collision')">Collision</button>
+            <button class="cf-sys-type-tab"         data-type="confusion" onclick="setSysTypeFilter('confusion')">Confusion</button>
+          </div>
+          <div id="cf-sys-sticky">
+            <input id="sys-conflict-search" type="text" placeholder="Filtrer par site ou PCI..." oninput="filterSysConflicts()">
+          </div>
+        </div>
+        <div id="sys-conflict-list"></div>
+      </div>
+
+      <div id="cf-sys-analyse-view" style="display:none;overflow-y:auto;flex:1">
+        <div id="cf-sys-analyse-sticky">
+          <input id="sys-analyse-search" type="text" placeholder="Filtrer par PCI ou nom du site..." oninput="filterSysAnalysis()" autocomplete="off">
+        </div>
+        <div id="sys-analysis-panel"></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Panel Intra-site -->
+  <div id="cf-panel-intra" class="cf-panel" style="display:none">
+    <div id="cf-intra-tabs">
+      <button class="cf-intra-tab active" data-subtab="pci" onclick="setIntraSubTab('pci')">
+        Optimisation PCI <span class="cf-tab-badge" id="cf-intra-pci-badge">0</span>
+      </button>
+      <button class="cf-intra-tab" data-subtab="modulo" onclick="setIntraSubTab('modulo')">
+        Optimisation modulo <span class="cf-tab-badge" id="cf-intra-modulo-badge">0</span>
+      </button>
+    </div>
+    <div id="cf-intra-search-wrap">
+      <input id="cf-intra-search" type="text" placeholder="Filtrer par nom du site..." oninput="filterIntraConflicts()" autocomplete="off">
+      <button id="cf-intra-reanalyze-btn" onclick="reanalyzeIntraConflicts()" title="Réanalyser (vide le cache et relance l'analyse)"><span class="cf-intra-reanalyze-icon">&#8635;</span></button>
+    </div>
+    <div id="cf-intra-panel-pci"    class="cf-subpanel"><div id="intra-pci-list"></div></div>
+    <div id="cf-intra-panel-modulo" class="cf-subpanel" style="display:none">
+      <div id="intra-modulo-list"></div>
+    </div>
+  </div>
+</div>
+
+<div id="sidebar-overlay"></div>
+
+<!-- ── Right panel unifié (Sites / + Sites / Voisinage) ── -->
+<div id="right-panel">
+  <div id="rp-header">
+    <div id="rp-tab-strip">
+      <button class="rp-tab" id="rp-tab-sites"      onclick="switchRightTab('sites')"     title="Comparer des sites">Sites</button>
+      <button class="rp-tab" id="rp-tab-new-sites"   onclick="switchRightTab('new-sites')"  title="Nouveaux sites">+ Sites</button>
+      <button class="rp-tab" id="rp-tab-voisinage"   onclick="switchRightTab('voisinage')"  title="Voisinage NR">Voisinage</button>
+    </div>
+    <button id="rp-close" onclick="switchRightTab(null)" title="Fermer">&times;</button>
+  </div>
+
+  <!-- Section Sites -->
+  <div id="rp-sites" class="rp-section" style="display:none">
+    <div id="sites-panel-search-wrap">
+      <div id="sp-mode-strip">
+        <button class="sp-mode-btn active" id="sp-mode-site" onclick="spSetMode('site')">Site</button>
+        <button class="sp-mode-btn"        id="sp-mode-pci"  onclick="spSetMode('pci')">PCI</button>
+      </div>
+      <div id="sp-site-search">
+        <input id="sites-panel-input" type="text" placeholder="Nom du site..."
+               oninput="onSitesPanelSearch()" autocomplete="off">
+        <div id="sites-panel-results"></div>
+      </div>
+      <div id="sp-pci-search" style="display:none">
+        <input id="sp-pci-input" type="number" placeholder="ex : 113" min="0" max="1007"
+               oninput="onSpPciSearch()" autocomplete="off">
+      </div>
+    </div>
+    <div id="sites-panel-list"></div>
+    <div id="sp-pci-results" style="display:none"></div>
+    <div id="sites-panel-footer">
+      <button id="sites-panel-clear-btn" onclick="clearPinnedSites()">Effacer tout</button>
+    </div>
+  </div>
+
+  <!-- Section + Sites -->
+  <div id="rp-new-sites" class="rp-section" style="display:none">
+    <div id="ns-header">
+      <div class="csu-row">
+        <button id="ns-add-btn" onclick="nsEnterAddMode()">+ Ajouter</button>
+        <label class="proto-toggle" id="ns-show-toggle"
+               title="Afficher les nouveaux sites sur la carte">
+          <input type="checkbox" id="chk-new-sites" checked onchange="toggleNewSitesVisibility()">
+          <span>Afficher</span>
+        </label>
+        <label class="proto-toggle" id="ns-rule504-toggle"
+               title="Actif (504 rule) : NR 504–1007 ; inactif : NR 0–1007">
+          <input type="checkbox" id="ns-rule504-check" onchange="_asToggleRule504()">
+          <span>504 rule</span>
+        </label>
+        <button class="csu-icon-btn" id="ns-export-btn" onclick="exportNewSites()"
+                title="Exporter CSV">&#8595;</button>
+      </div>
+      <div class="csu-row">
+        <div class="csu-box">
+          <span class="nsr-label flt-lte">4G</span>
+          <span class="csu-sep">|</span>
+          <input type="number" id="ns-lte-min" class="nsr-input" value="0" min="0" max="503">
+          <span class="nsr-sep">&ndash;</span>
+          <input type="number" id="ns-lte-max" class="nsr-input" value="503" min="0" max="503">
+        </div>
+        <div class="csu-box">
+          <span class="nsr-label flt-nr">NR</span>
+          <span class="csu-sep">|</span>
+          <input type="number" id="ns-nr-min" class="nsr-input" value="0" min="0" max="1007">
+          <span class="nsr-sep">&ndash;</span>
+          <input type="number" id="ns-nr-max" class="nsr-input" value="1007" min="0" max="1007">
+        </div>
+      </div>
+    </div>
+    <div id="ns-list"></div>
+  </div>
+
+  <!-- Section Voisinage -->
+  <div id="rp-voisinage" class="rp-section" style="display:none">
+    <div id="nb-section-header">
+      <div id="nb-search-wrap">
+        <input type="text" id="nb-site-search" placeholder="Rechercher un site&hellip;" autocomplete="off"
+               oninput="_nbSearchInput(this.value)" onkeydown="_nbSearchKeydown(event)">
+        <div id="nb-search-suggestions"></div>
+      </div>
+      <div id="nb-section-title-row">
+        <span id="neighbors-sidebar-title">Voisinage</span>
+        <small id="neighbors-sidebar-count"></small>
+      </div>
+      <div id="nb-header-btns">
+        <button id="nb-lines-toggle" onclick="toggleNbLines()"
+                title="Afficher / masquer les lignes sur la carte">Lignes</button>
+        <button id="nb-pci-filter-btn" onclick="openNbCfForSite(neighborsSiteId)"
+                title="Voir les conflits PCI Voisins pour ce site">PCI communs</button>
+      </div>
+    </div>
+    <div id="nb-sector-tabs"></div>
+    <div id="neighbors-sidebar-body"></div>
+  </div>
+</div>
+
+<!-- ── Spinner ── -->
+<div id="spinner" class="active">
+  <div class="spin-ring"></div>
+  <p>Initialisation…</p>
+</div>
+
+<!-- ── Carte ── -->
+<div id="map"></div>
+
+<!-- ── État vide / Écran d'accueil ── -->
+<div id="empty-state" class="hidden">
+  <div class="es-icon">P</div>
+  <div class="es-title">PCI Analyser</div>
+  <p class="es-sub">Analyse des anomalies PCI &mdash; r&eacute;seaux 4G LTE et 5G NR</p>
+  <div class="es-actions">
+    <button class="es-btn-primary" onclick="newProject()">
+      <span class="es-btn-icon">+</span>Nouveau projet
+    </button>
+    <button class="es-btn-secondary" onclick="_openProjectsModal()">
+      <span class="es-btn-icon">&#8593;</span>Ouvrir un projet
+    </button>
+  </div>
+  <p class="es-hint">Formats support&eacute;s&nbsp;: CSV &middot; Excel (.xlsx) &middot; Projet (.pciproj)</p>
+</div>
+
+<!-- ── Popup cellules ── -->
+<div id="cell-popup">
+  <!-- Colonne gauche : info site -->
+  <div id="cell-popup-main">
+    <header>
+      <span id="cell-popup-title">Cellules du site</span>
+      <button id="cell-popup-close" onclick="closePopup()">&times;</button>
+    </header>
+    <div id="cell-popup-body"></div>
+  </div>
+  <!-- Colonne droite : graphique KPI TA (optionnel) -->
+  <div id="cell-ta-panel">
+    <div id="ta-panel-hdr">
+      <span id="ta-panel-title">TA KPI trend</span>
+      <button class="ta-panel-close-btn" onclick="closeTaPanel()" title="Fermer">&times;</button>
+    </div>
+    <div id="ta-panel-legend"></div>
+    <div id="ta-chart-wrap">
+      <canvas id="ta-chart-canvas"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ── Légende (fixe, bas-gauche) ── -->
+<div id="map-legend" class="disabled-until-loaded">
+  <b>L&eacute;gende</b>
+  <div><span class="leg-dot" style="background:var(--pci-0)"></span>PCI%3 = 0</div>
+  <div><span class="leg-dot" style="background:var(--pci-1)"></span>PCI%3 = 1</div>
+  <div><span class="leg-dot" style="background:var(--pci-2)"></span>PCI%3 = 2</div>
+  <div><span class="leg-dot" style="background:var(--pci-inc)"></span>PCI incoh&eacute;rents</div>
+  <hr>
+  <div><span class="leg-dot leg-circle" style="background:#4a6890"></span>Site OK</div>
+  <div><span class="leg-dot leg-circle" style="background:var(--danger)"></span>Conflit syst&egrave;me</div>
+  <div><span class="leg-dot leg-circle" style="background:var(--conflict)"></span>Conflit pr&eacute;visionnel</div>
+</div>
+
+<!-- ── Modal Charger ── -->
+<div id="charger-modal" onclick="if(event.target===this)closeChargerModal()">
+  <div id="charger-modal-box">
+    <div class="cm-title">Charger les donn&eacute;es</div>
+
+    <!-- Section 4G LTE -->
+    <div class="cm-section">
+      <div class="cm-section-hdr"><span class="cm-section-title">4G LTE</span></div>
+      <button class="cm-add-btn cm-add-4g" onclick="cmAddBase('4G')">+ Ajouter fichier base 4G</button>
+      <div id="cm-base-4g-list" class="cm-file-list"></div>
+
+      <button class="cm-add-btn cm-add-kpi-ta" onclick="document.getElementById('kpi-ta-file-input').click()">
+        + KPI Timing Advance <span class="cm-badge-optionnel">optionnel</span>
+      </button>
+      <div id="cm-kpi-ta-status" class="cm-file-list"></div>
+    </div>
+
+    <!-- Section 5G NR -->
+    <div class="cm-section">
+      <div class="cm-section-hdr"><span class="cm-section-title">5G NR</span></div>
+
+      <button class="cm-add-btn cm-add-nr" onclick="cmAddBase('NR')">+ Ajouter fichier base 5G</button>
+      <div id="cm-base-nr-list" class="cm-file-list"></div>
+      <input type="file" id="cm-base-input" accept=".csv,.xlsx,.xls" multiple style="display:none" onchange="cmOnBaseSelect(this)">
+
+      <button class="cm-add-btn cm-add-details" onclick="document.getElementById('cm-details-input').click()">
+        + Ajouter D&eacute;tails NR <span class="cm-badge-obligatoire">obligatoire</span>
+      </button>
+      <div id="cm-details-list" class="cm-file-list"></div>
+      <input type="file" id="cm-details-input" accept=".csv,.xlsx,.xls" style="display:none" onchange="cmOnDetailsSelect(this)">
+
+      <button class="cm-add-btn cm-add-voisins" onclick="cmPickVoisins()">
+        + Ajouter Voisins NR <span class="cm-badge-optionnel">optionnel</span>
+      </button>
+      <input type="file" id="cm-voisins-input" accept=".csv,.xlsx,.xls" multiple style="display:none" onchange="cmOnVoisinsSelect(this)">
+      <div id="cm-voisins-list" class="cm-file-list"></div>
+
+      <button class="cm-add-btn" onclick="document.getElementById('cm-syscf-input').click()">
+        + Conflits syst&egrave;me <span class="cm-badge-optionnel">optionnel</span>
+      </button>
+      <input type="file" id="cm-syscf-input" accept=".csv,.CSV,.xlsx,.xls" style="display:none"
+             onchange="_cmOnSysCfSelect(this)">
+      <div id="cm-syscf-status" class="cm-file-list"></div>
+    </div>
+
+    <div id="cm-error" style="display:none"></div>
+    <div id="cm-log" style="display:none"></div>
+
+    <input type="hidden" id="radius-input" value="10000">
+
+    <div class="cm-footer">
+      <button class="cm-btn-cancel" id="cm-cancel-btn" onclick="closeChargerModal()">Annuler</button>
+      <button class="cm-btn-load" id="cm-load-btn" onclick="submitCharger()">Charger</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- ── Panneau flottant ajout/édition nouveau site ── -->
+<div id="add-site-modal">
+  <div id="as-modal-main">
+    <div id="add-site-header">
+      <span id="add-site-title">Nouveau site</span>
+      <button id="add-site-close" onclick="closeAddSiteModal()">&times;</button>
+    </div>
+
+    <div id="as-reco-err" style="display:none;padding:5px 12px;font-size:11px;color:#f85149;background:rgba(248,81,73,.1);border-bottom:1px solid rgba(248,81,73,.2)"></div>
+
+    <!-- Identité : nom + coords -->
+    <div class="as-identity-strip">
+      <div class="as-identity-row">
+        <div class="as-field as-field-grow" style="gap:0">
+          <label class="as-label">Nom du site</label>
+          <input type="text" id="as-name" placeholder="ex&nbsp;: SOU_0053" autocomplete="off"
+                 oninput="onAsNameInput(this.value)">
+        </div>
+        <div class="as-coord-pair-wrap">
+          <div class="as-coord-pair">
+            <span class="as-coord-lbl">Lat</span>
+            <input type="number" id="as-lat" step="0.000001" placeholder="36.000000"
+                   oninput="onAsCoordChange()">
+          </div>
+          <div class="as-coord-pair">
+            <span class="as-coord-lbl">Lon</span>
+            <input type="number" id="as-lon" step="0.000001" placeholder="9.000000"
+                   oninput="onAsCoordChange()">
+          </div>
+          <button id="as-move-point-btn" class="as-move-point-btn" onclick="_asEnterMovePointMode()"
+                  title="Repositionner le point sur la carte">⊕</button>
+        </div>
+      </div>
+      <div id="as-name-err" class="as-err"></div>
+      <div id="as-coord-hint" class="as-hint">Cliquez sur la carte pour placer le site, ou saisissez les coordonn&eacute;es ci-dessus.</div>
+    </div>
+
+    <!-- Onglets 4G / 5G -->
+    <div class="as-gen-tabs">
+      <button class="as-gen-tab as-gen-tab-lte active" id="as-gen-tab-lte" onclick="asSetGenTab('LTE')">
+        4G LTE&nbsp;<span id="as-tab-count-lte" class="as-tab-count">0</span>
+      </button>
+      <button class="as-gen-tab as-gen-tab-nr" id="as-gen-tab-nr" onclick="asSetGenTab('NR')">
+        5G NR&nbsp;<span id="as-tab-count-nr" class="as-tab-count">0</span>
+      </button>
+    </div>
+
+    <!-- Barre d'outils de l'onglet actif -->
+    <div class="as-tab-toolbar">
+      <button class="as-add-btn as-add-btn-lte" id="as-block-btn-lte" onclick="asRecommendBlock('LTE')">&#x2B21; Bloc PCI</button>
+      <button class="as-add-btn as-add-btn-nr" id="as-block-btn-nr" onclick="asRecommendBlock('NR')" style="display:none">&#x2B21; Bloc PCI</button>
+      <button class="as-add-btn as-note-btn" id="as-note-btn" onclick="_asToggleNotePanel()">&#9998; Note</button>
+      <div style="flex:1"></div>
+      <div class="as-stepper">
+        <span class="as-stepper-lbl">Sect.</span>
+        <button class="as-step-btn" onclick="asStepSectors(-1)">&#x2212;</button>
+        <span id="as-step-val" class="as-step-val">0</span>
+        <button class="as-step-btn" onclick="asStepSectors(1)">+</button>
+      </div>
+    </div>
+
+    <!-- Corps : secteurs -->
+    <div id="add-site-body">
+      <input type="hidden" id="as-nb-lte" value="0">
+      <input type="hidden" id="as-nb-nr"  value="0">
+      <div id="as-sectors-lte"></div>
+      <div id="as-sectors-nr"  style="display:none"></div>
+
+      <!-- Propagation voisins 4G -->
+      <div id="as-nb-section" style="display:none">
+        <div class="as-nb-hdr">
+          <span class="as-nb-title">&#x2B21; Propagation voisins 4G</span>
+          <button class="as-nb-toggle-btn" id="as-nb-toggle-btn" onclick="_asToggleNbCones()">Afficher</button>
+        </div>
+        <div id="as-nb-body" class="as-nb-controls" style="display:none">
+          <div class="as-nb-proto-row">
+            <button class="as-nb-proto-btn as-nb-proto-fdd active" id="as-nb-proto-fdd"
+                    onclick="_asNbToggleProto('FDD')">FDD</button>
+            <button class="as-nb-proto-btn as-nb-proto-tdd active" id="as-nb-proto-tdd"
+                    onclick="_asNbToggleProto('TDD')">TDD</button>
+          </div>
+          <div class="as-nb-top-row">
+            <div class="as-field as-field-sm">
+              <label class="as-label">Rayon (km)</label>
+              <input type="number" id="as-nb-radius" value="2" min="0.5" max="20" step="0.5"
+                   oninput="_asNbAutoRefresh()">
+            </div>
+            <div class="as-field as-field-sm">
+              <label class="as-label">Valeur TA</label>
+              <select id="as-nb-ta-stat" onchange="_asNbAutoRefresh()">
+                <option value="t_avg">TA moy</option>
+                <option value="t_min">TA min</option>
+                <option value="t_max">TA max</option>
+              </select>
+            </div>
+          </div>
+          <div id="as-nb-modulo-chks"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="add-site-footer">
+      <div id="as-save-err" class="as-err" style="flex:1"></div>
+      <button class="as-btn-cancel" onclick="closeAddSiteModal()">Annuler</button>
+      <button class="as-btn-save" id="as-save-btn" onclick="saveNewSite()">Ajouter</button>
+    </div>
+  </div><!-- /#as-modal-main -->
+
+  <!-- Panneau latéral blocs PCI (s'ouvre à droite) -->
+  <div id="as-block-side-panel" style="display:none"></div>
+  <!-- Panneau latéral note d'optimisation (s'ouvre à droite, en alternatif au bloc PCI) -->
+  <div id="as-note-side-panel" style="display:none"></div>
+</div>
+
+<!-- ── Barre de statut (bas) ── -->
+<div id="status-bar">
+  <div id="sb-chips" class="disabled-until-loaded" style="display:contents">
+    <div class="sb-chip">
+      <span class="sb-chip-label">Sites</span>
+      <span class="sb-chip-val" id="sb-sites-val">-</span>
+    </div>
+    <div class="sb-chip">
+      <span class="sb-chip-dot" style="background:var(--danger)"></span>
+      <span class="sb-chip-label">Conflits sys.</span>
+      <span class="sb-chip-val sb-v-danger" id="sb-cf-inter-val">0</span>
+    </div>
+    <div class="sb-chip">
+      <span class="sb-chip-dot" style="background:var(--warn)"></span>
+      <span class="sb-chip-label">Intra</span>
+      <span class="sb-chip-val sb-v-warn" id="sb-intra-val">0</span>
+    </div>
+    <div class="sb-chip">
+      <span class="sb-chip-label">Rayon</span>
+      <span class="sb-chip-val" id="sb-radius-val">10 km</span>
+    </div>
+  </div>
+  <div id="sb-bg-indicator" class="sb-bg-chip" style="display:none" onclick="openChargerModal()" title="Voir la progression des fichiers en arrière-plan">
+    <span class="sb-bg-spin">↻</span>
+    <span id="sb-bg-text"></span>
+  </div>
+  <span id="status-msg" class="sb-status-msg"></span>
+</div>
+
+<script src="/static/vendor/leaflet.js"></script>
+<script src="/static/vendor/exceljs.min.js"></script>
+<script src="/static/css/fonts.js" onerror="void(0)"></script>
+<script src="/static/js/app-security.js?v=2"></script>
+<script src="/static/js/app-i18n.js?v=2"></script>
+<script src="/static/js/app-state.js?v=15"></script>
+<script src="/static/js/app-map.js?v=24"></script>
+<script src="/static/js/app-project-charger.js?v=21"></script>
+<script src="/static/js/app-analysis.js?v=8"></script>
+<script src="/static/js/app-kpi-ta.js?v=21"></script>
+<script src="/static/js/app-popup.js?v=22"></script>
+<script src="/static/js/app-conflicts.js?v=16"></script>
+<script src="/static/js/app-misc.js?v=14"></script>
+<script src="/static/js/app-neighbors.js?v=12"></script>
+<script src="/static/js/app-sys-conflicts.js?v=63"></script>
+<script src="/static/js/app-sys-lines.js?v=8"></script>
+<script src="/static/js/app-nb-conflicts.js?v=7"></script>
+<script src="/static/js/app-add-site.js?v=24"></script>
+<script src="/static/js/app-stats.js?v=7"></script>
+<script>
+  function toggleTheme() {
+    var html = document.documentElement;
+    var next = (html.dataset.theme || 'dark') === 'dark' ? 'light' : 'dark';
+    html.dataset.theme = next;
+    localStorage.setItem('pci-theme', next);
+  }
+
+  // Miroir des compteurs JS existants vers la barre de statut (MutationObserver)
+  (function() {
+    function mirror(srcId, tgtId, fmt) {
+      var src = document.getElementById(srcId);
+      var tgt = document.getElementById(tgtId);
+      if (!src || !tgt) return;
+      function sync() {
+        var v = src.textContent.trim();
+        tgt.textContent = fmt ? fmt(v) : v;
+      }
+      new MutationObserver(sync).observe(src, {childList:true, subtree:true, characterData:true});
+      sync();
+    }
+    function initMirrors() {
+      mirror('visible-count',  'sb-sites-val');
+      mirror('cf-sys-badge',   'sb-cf-inter-val');   // conflits depuis fichier système uniquement
+      mirror('cf-intra-badge', 'sb-intra-val');      // anomalies intra-site
+      // Rayon depuis l'input
+      var ri = document.getElementById('radius-input');
+      if (ri) {
+        function syncRadius() {
+          var v = parseInt(ri.value) || 10000;
+          var tgt = document.getElementById('sb-radius-val');
+          if (tgt) tgt.textContent = v >= 1000 ? Math.round(v / 1000) + ' km' : v + ' m';
+        }
+        ri.addEventListener('input', syncRadius);
+        ri.addEventListener('change', syncRadius);
+        syncRadius();
+      }
+    }
+    // Attendre que app.js ait initialisé les éléments
+    setTimeout(initMirrors, 300);
+  })();
+</script>
+<!-- ── Modal statistiques ── -->
+<div id="stats-modal">
+  <div id="stats-inner">
+    <div id="stats-header">
+      <div id="stats-title">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style="flex-shrink:0">
+          <rect x="1" y="8" width="3" height="7" rx="1" fill="currentColor"/>
+          <rect x="6" y="5" width="3" height="10" rx="1" fill="currentColor"/>
+          <rect x="11" y="2" width="3" height="13" rx="1" fill="currentColor"/>
+        </svg>
+        Tableau de bord réseau
+      </div>
+      <button id="stats-close" onclick="closeStatsModal()">&times;</button>
+    </div>
+
+    <div id="st-kpi-bar"></div>
+
+    <div id="st-tabs">
+      <button class="st-tab active" data-tab="all" onclick="_switchStatsTab('all')">Tous</button>
+      <button class="st-tab"        data-tab="lte" onclick="_switchStatsTab('lte')">4G LTE</button>
+      <button class="st-tab"        data-tab="nr"  onclick="_switchStatsTab('nr')">5G NR</button>
+    </div>
+
+    <div id="st-content"></div>
+  </div>
+</div>
+
+<!-- ── Modal authentification ── -->
+<!-- ── Modal projets ── -->
+<div id="projects-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:40000;align-items:center;justify-content:center;backdrop-filter:blur(2px)">
+  <div class="projects-box">
+    <div class="projects-header">
+      <span class="projects-title">Ouvrir un projet</span>
+      <button class="projects-close" onclick="_closeProjectsModal()">&times;</button>
+    </div>
+    <div id="projects-list" class="projects-list"></div>
+    <div class="projects-import-row">
+      <button class="proj-import-btn" onclick="openProjectPicker()">Importer depuis l&rsquo;appareil&hellip;</button>
+    </div>
+    <div class="projects-save-row">
+      <input type="text" id="project-save-name" class="auth-input" placeholder="Nom du projet&hellip;">
+      <button class="proj-save-btn" onclick="_saveNewProject()">Sauvegarder l&rsquo;&eacute;tat actuel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Modal confirmation remplacement de données ── -->
+<div id="replace-confirm-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.65);z-index:40001;align-items:center;justify-content:center;backdrop-filter:blur(2px)">
+  <div class="projects-box" style="width:380px">
+    <div class="projects-header">
+      <span class="projects-title">Données non sauvegardées</span>
+      <button class="projects-close" onclick="_rcCancel()">&times;</button>
+    </div>
+    <div class="rc-body">Les données du projet actuel vont être remplacées. Voulez-vous sauvegarder avant de continuer&nbsp;?</div>
+    <div class="rc-actions">
+      <button class="rc-btn rc-btn-ghost" onclick="_rcCancel()">Annuler</button>
+      <button class="rc-btn rc-btn-secondary" onclick="_rcProceed(false)">Procéder sans sauvegarder</button>
+      <button class="rc-btn rc-btn-primary" onclick="_rcProceed(true)">Sauvegarder</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/js/app-auth.js?v=20"></script>
+
+<!-- ── Overlay chargement projet ── -->
+<div id="load-overlay">
+  <div id="load-overlay-box">
+    <div id="load-overlay-title">Chargement du projet</div>
+    <div id="load-overlay-log"></div>
+  </div>
+</div>
+
+</body>
+</html>
